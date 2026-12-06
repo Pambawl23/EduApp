@@ -416,6 +416,9 @@ class Field extends StatelessWidget {
   final String? counter;
   final int lines;
   final bool required;
+  final TextEditingController? controller;
+  final TextInputType? keyboardType;
+  final bool obscureText;
   const Field(
     this.label, {
     this.value,
@@ -427,6 +430,9 @@ class Field extends StatelessWidget {
     this.counter,
     this.lines = 1,
     this.required = false,
+    this.controller,
+    this.keyboardType,
+    this.obscureText = false,
     super.key,
   });
 
@@ -459,11 +465,34 @@ class Field extends StatelessWidget {
           child: Row(crossAxisAlignment: lines == 1 ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [
             if (prefix != null) ...[Icon(prefix, size: 20, color: C.hint), const SizedBox(width: 10)],
             Expanded(
-              child: Text(text,
-                  style: TextStyle(
-                      fontSize: 14,
-                      height: 1.45,
-                      color: value == null ? C.hint : C.heading)),
+              child: controller == null
+                  ? Text(
+                      text,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: value == null ? C.hint : C.heading,
+                      ),
+                    )
+                  : TextField(
+                      controller: controller,
+                      keyboardType: keyboardType,
+                      obscureText: obscureText,
+                      maxLines: obscureText || lines == 1 ? 1 : lines,
+                      minLines: lines == 1 ? 1 : 2,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: C.heading,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: hint,
+                        hintStyle: const TextStyle(color: C.hint),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
             ),
             if (suffix != null) suffix!,
           ]),

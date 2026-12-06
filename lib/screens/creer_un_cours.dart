@@ -1,118 +1,221 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../providers/auth_provider.dart';
+import '../services/api_client.dart';
 import '../widgets/widgets.dart';
 
-class CreerUnCours extends StatelessWidget {
+class CreerUnCours extends ConsumerStatefulWidget {
   const CreerUnCours({super.key});
+
+  @override
+  ConsumerState<CreerUnCours> createState() => _CreerUnCoursState();
+}
+
+class _CreerUnCoursState extends ConsumerState<CreerUnCours> {
+  final titleController = TextEditingController();
+  final contentController = TextEditingController();
+  final durationController = TextEditingController(text: '45');
+  final positionController = TextEditingController(text: '1');
+  late final Future<List<Formation>> formationsFuture;
+  int? formationId;
+  String contentType = 'article';
+  bool isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    formationsFuture = _loadFormations();
+  }
+
+  Future<List<Formation>> _loadFormations() {
+    final token = ref.read(authProvider).token;
+    if (token == null) {
+      throw const ApiException('Reconnectez-vous pour charger les formations.');
+    }
+    return ref.read(apiClientProvider).listFormations(token);
+  }
+
+  @override
+  void dispose() {
+    titleController.dispose();
+    contentController.dispose();
+    durationController.dispose();
+    positionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String status) async {
+    final token = ref.read(authProvider).token;
+    final title = titleController.text.trim();
+    final content = contentController.text.trim();
+    final duration = int.tryParse(durationController.text.trim());
+    final position = int.tryParse(positionController.text.trim());
+
+    if (formationId == null || title.isEmpty || content.isEmpty) {
+      _showMessage('Choisissez une formation et remplissez les champs requis.');
+      return;
+    }
+    if (duration == null || duration < 0 || position == null || position < 1) {
+      _showMessage('Vérifiez la durée et la position du cours.');
+      return;
+    }
+    if (token == null) {
+      _showMessage('Reconnectez-vous pour créer un cours.');
+      return;
+    }
+
+    setState(() => isSaving = true);
+    try {
+      await ref.read(apiClientProvider).createCourse(
+            token,
+            formationId: formationId!,
+            title: title,
+            contentType: contentType,
+            content: content,
+            durationMinutes: duration,
+            position: position,
+            status: status,
+          );
+      if (!mounted) return;
+      _showMessage('Cours enregistré.');
+      context.pop(true);
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return AdminPage(
-      bar: const AdminBar('Créer Un Cours'),
-      bottom: Column(mainAxisSize: MainAxisSize.min, children: const [
-        AppButton('Publier le cours', icon: Icons.cloud_upload_outlined),
-        AppButton.secondary('Enregistrer en brouillon', icon: Icons.drafts_outlined),
-      ]),
-      children: [
-        Row(children: [
-          const IconBox(Icons.auto_stories_outlined, size: 44),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-              Text('Parcours Pédagogique 2025', style: T.title),
-              Text('Ajout d\'une nouvelle unité au cursus', style: T.caption),
-            ]),
+      bar: const AdminBar('Créer un cours'),
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppButton(
+            'Publier le cours',
+            icon: Icons.cloud_upload_outlined,
+            onPressed: isSaving ? null : () => _save('publie'),
           ),
-          const Tag('Étape 2/3'),
-        ]),
+          AppButton.secondary(
+            'Enregistrer en brouillon',
+            icon: Icons.drafts_outlined,
+            onPressed: isSaving ? null : () => _save('brouillon'),
+          ),
+        ],
+      ),
+      children: [
+        const Row(
+          children: [
+            IconBox(Icons.auto_stories_outlined, size: 44),
+            SizedBox(width: 12),
+            Expanded(child: Eyebrow('Nouveau contenu pédagogique')),
+          ],
+        ),
         gap24,
-        const Field('Titre du module', hint: 'ex. Maîtriser les interfaces et types avancés'),
+        const Eyebrow('Formation liée *'),
+        gap8,
+        FutureBuilder<List<Formation>>(
+          future: formationsFuture,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return InfoBanner(
+                snapshot.error.toString(),
+                icon: Icons.error_outline,
+                kind: Kind.danger,
+              );
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final formations = snapshot.data!;
+            if (formations.isEmpty) {
+              return const InfoBanner(
+                'Créez d’abord une formation avant d’ajouter un cours.',
+                icon: Icons.info_outline,
+              );
+            }
+            return DropdownButtonFormField<int>(
+              initialValue: formationId,
+              decoration: const InputDecoration(
+                hintText: 'Sélectionner une formation',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final formation in formations)
+                  DropdownMenuItem(
+                    value: formation.id,
+                    child: Text(formation.title),
+                  ),
+              ],
+              onChanged: isSaving
+                  ? null
+                  : (value) => setState(() => formationId = value),
+            );
+          },
+        ),
+        gap16,
+        Field(
+          'Titre du cours',
+          hint: 'ex. Maîtriser les interfaces et types avancés',
+          controller: titleController,
+          required: true,
+        ),
         const Eyebrow('Type de contenu'),
         gap8,
-        Row(children: const [
-          Expanded(child: _Type(Icons.play_circle_outline, 'Vidéo', true)),
-          SizedBox(width: 8),
-          Expanded(child: _Type(Icons.picture_as_pdf_outlined, 'Document PDF', false)),
-          SizedBox(width: 8),
-          Expanded(child: _Type(Icons.article_outlined, 'Article / Note', false)),
-        ]),
+        DropdownButtonFormField<String>(
+          initialValue: contentType,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+          items: const [
+            DropdownMenuItem(value: 'video', child: Text('Vidéo')),
+            DropdownMenuItem(value: 'pdf', child: Text('Document PDF')),
+            DropdownMenuItem(value: 'article', child: Text('Article / Note')),
+            DropdownMenuItem(value: 'quiz', child: Text('Quiz')),
+          ],
+          onChanged: isSaving
+              ? null
+              : (value) => setState(() => contentType = value!),
+        ),
         gap16,
-        const Field('Contenu et directives',
-            hint: 'Décrivez le contenu de la leçon…', lines: 4, counter: '0 / 2 000'),
-        const InfoBanner('Les liens vidéo (Vimeo, YouTube Pro) seront formatés automatiquement.', icon: Icons.link),
-        Row(children: const [
-          Expanded(child: Field('Durée estimée', value: '00:45:00', prefix: Icons.schedule)),
-          SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Eyebrow('Position cursus'),
-              SizedBox(height: 8),
-              CounterStepper('06'),
-              SizedBox(height: 16),
-            ]),
-          ),
-        ]),
-        const Eyebrow('Statut de publication'),
-        gap8,
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(color: C.divider, borderRadius: BorderRadius.circular(12)),
-          child: Row(children: [
-            for (final s in const ['Brouillon', 'Publié', 'Archivé'])
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: s == 'Brouillon' ? C.primary : Colors.transparent,
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Text(s,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: s == 'Brouillon' ? Colors.white : C.meta)),
-                ),
+        Field(
+          'Contenu et directives',
+          hint: 'Décrivez le contenu de la leçon…',
+          controller: contentController,
+          lines: 4,
+          required: true,
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: Field(
+                'Durée (minutes)',
+                controller: durationController,
+                keyboardType: TextInputType.number,
+                prefix: Icons.schedule,
               ),
-          ]),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Field(
+                'Position',
+                controller: positionController,
+                keyboardType: TextInputType.number,
+                prefix: Icons.reorder,
+              ),
+            ),
+          ],
         ),
-        gap24,
-        Row(children: const [
-          Expanded(child: Eyebrow('Ressource attachée')),
-          Icon(Icons.sync, size: 16, color: C.primary),
-          SizedBox(width: 4),
-          Text('Actualiser', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.primary)),
-        ]),
-        gap8,
-        const AdminRow(
-          leading: IconBox(Icons.movie_outlined),
-          title: 'module_06_masterclass.mp4',
-          subtitle: '1080p HD • 412 Mo • Prêt',
-          trailing: Icon(Icons.check_circle, color: C.success),
-        ),
+        if (isSaving) const Center(child: CircularProgressIndicator()),
       ],
     );
   }
-}
-
-class _Type extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool on;
-  const _Type(this.icon, this.label, this.on);
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: on ? C.primarySoft : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: on ? C.primary : C.border, width: on ? 2 : 1),
-        ),
-        child: Column(children: [
-          Icon(icon, size: 24, color: on ? C.primary : C.meta),
-          const SizedBox(height: 6),
-          Text(label,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: on ? C.primary : C.body)),
-          const SizedBox(height: 4),
-          Icon(on ? Icons.check_circle : Icons.radio_button_unchecked, size: 16, color: on ? C.primary : C.hint),
-        ]),
-      );
 }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
 import '../router/app_routes.dart';
+import '../services/api_client.dart';
 import '../widgets/commun.dart';
 
 class Deconnexion extends ConsumerWidget {
@@ -61,9 +62,17 @@ class Deconnexion extends ConsumerWidget {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: () {
-                        ref.read(authProvider.notifier).logout();
-
+                      onPressed: () async {
+                        try {
+                          await ref.read(authProvider.notifier).logout();
+                        } on ApiException catch (error) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(error.message)),
+                            );
+                          }
+                        }
+                        if (!context.mounted) return;
                         context.go(AppRoutes.login);
                       },
                       style: ElevatedButton.styleFrom(

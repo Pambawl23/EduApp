@@ -1,174 +1,186 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../providers/auth_provider.dart';
 import '../router/app_routes.dart';
+import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 
-class CreerUnExamenEtape1 extends StatelessWidget {
+class CreerUnExamenEtape1 extends ConsumerStatefulWidget {
   const CreerUnExamenEtape1({super.key});
+
+  @override
+  ConsumerState<CreerUnExamenEtape1> createState() =>
+      _CreerUnExamenEtape1State();
+}
+
+class _CreerUnExamenEtape1State extends ConsumerState<CreerUnExamenEtape1> {
+  final titleController = TextEditingController();
+  final scoreController = TextEditingController(text: '75');
+  final durationController = TextEditingController(text: '45');
+  final attemptsController = TextEditingController(text: '1');
+  late final Future<List<Formation>> formationsFuture;
+  int? formationId;
+
+  @override
+  void initState() {
+    super.initState();
+    formationsFuture = _loadFormations();
+  }
+
+  Future<List<Formation>> _loadFormations() {
+    final token = ref.read(authProvider).token;
+    if (token == null) {
+      throw const ApiException('Reconnectez-vous pour charger les formations.');
+    }
+    return ref.read(apiClientProvider).listFormations(token);
+  }
+
+  @override
+  void dispose() {
+    titleController.dispose();
+    scoreController.dispose();
+    durationController.dispose();
+    attemptsController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _continue() async {
+    final title = titleController.text.trim();
+    final score = double.tryParse(scoreController.text.trim());
+    final duration = int.tryParse(durationController.text.trim());
+    final attempts = int.tryParse(attemptsController.text.trim());
+
+    if (title.isEmpty || formationId == null) {
+      _showMessage('Ajoutez un titre et sélectionnez une formation.');
+      return;
+    }
+    if (score == null ||
+        score < 0 ||
+        score > 100 ||
+        duration == null ||
+        duration < 1 ||
+        attempts == null ||
+        attempts < 1) {
+      _showMessage('Vérifiez le seuil, la durée et le nombre de tentatives.');
+      return;
+    }
+
+    final result = await context.push<bool>(
+      AppRoutes.createExamQuestions,
+      extra: <String, Object>{
+        'title': title,
+        'formation_id': formationId!,
+        'passing_score': score,
+        'duration_minutes': duration,
+        'max_attempts': attempts,
+      },
+    );
+    if (result == true && mounted) context.pop(true);
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return AdminPage(
-      bar: const AdminBar('Création Examen Étape 1', actions: [Icons.more_vert]),
-      bottom: Column(mainAxisSize: MainAxisSize.min, children: [
-        AppButton('Continuer vers l\'étape 2 (Questions)',
-            icon: Icons.arrow_forward,
-            onPressed: () => context.push(AppRoutes.createExamQuestions)),
-        AppButton.secondary('Enregistrer comme brouillon', icon: Icons.bookmark_border),
-      ]),
+      bar: const AdminBar('Créer un examen'),
+      bottom: AppButton(
+        'Continuer vers les questions',
+        icon: Icons.arrow_forward,
+        onPressed: _continue,
+      ),
       children: [
-        Row(children: const [
-          Expanded(child: Text('Configuration de la session', style: T.h2)),
-          Text('50% complété', style: T.caption),
-        ]),
+        const Text('Paramètres généraux', style: T.h2),
         gap8,
         const ProgressBar(0.5),
-        gap8,
-        const Text('Étape 1 sur 2 : Paramètres généraux', style: T.caption),
-        gap12,
-        Row(children: [
-          const Avatar('1', size: 28),
-          const SizedBox(width: 8),
-          const Text('Paramètres généraux', style: T.title),
-          const Expanded(child: Divider(indent: 8, endIndent: 8)),
-          const Avatar('2', size: 28, bg: C.hint),
-          const SizedBox(width: 8),
-          const Text('Questions & Barème', style: T.caption),
-        ]),
         gap24,
-        const Field('Titre de l\'examen',
-            value: 'Évaluation Finale : React Native & État Global',
-            counter: '45/100',
-            required: true,
-            suffix: Icon(Icons.check_circle, size: 18, color: C.success),
-            helper: 'Visible par les étudiants sur leur tableau de bord d\'examen.'),
+        Field(
+          'Titre de l’examen',
+          hint: 'ex. Évaluation finale',
+          controller: titleController,
+          required: true,
+        ),
         const Eyebrow('Formation liée *'),
         gap8,
-        AppCard(
-          child: Row(children: [
-            const IconBox(Icons.menu_book_outlined),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-                Text('Développement Web Fullstack', style: T.title),
-                Text('Code promo : #FORM-WEB-01 • 28 Candidats', style: T.caption),
-              ]),
-            ),
-            const StatusBadge('Actif', Kind.published),
-            const Icon(Icons.expand_more, color: C.meta),
-          ]),
+        FutureBuilder<List<Formation>>(
+          future: formationsFuture,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return InfoBanner(
+                snapshot.error.toString(),
+                icon: Icons.error_outline,
+                kind: Kind.danger,
+              );
+            }
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final formations = snapshot.data!;
+            if (formations.isEmpty) {
+              return const InfoBanner(
+                'Créez d’abord une formation avant de créer un examen.',
+                icon: Icons.info_outline,
+              );
+            }
+            return DropdownButtonFormField<int>(
+              initialValue: formationId,
+              decoration: const InputDecoration(
+                hintText: 'Sélectionner une formation',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final formation in formations)
+                  DropdownMenuItem(
+                    value: formation.id,
+                    child: Text(formation.title),
+                  ),
+              ],
+              onChanged: (value) => setState(() => formationId = value),
+            );
+          },
         ),
-        gap8,
-        const Text('Les droits d\'accès sont automatiquement synchronisés avec la cohorte.', style: T.caption),
-        gap24,
-        const Eyebrow('Note de réussite (seuil minimum) *'),
-        gap8,
-        Row(children: [
-          const Expanded(child: Field('Pourcentage', value: '75 %')),
-          const SizedBox(width: 12),
-          const Expanded(child: Field('Sur 20', value: '15 /20')),
-        ]),
-        const InfoBanner('Moyenne académique: 70%', icon: Icons.verified_outlined, title: '15/20 minimum requis pour valider'),
-        const Eyebrow('Durée limite *'),
-        gap8,
-        AppCard(
-          child: Column(children: [
-            Row(children: const [
-              Icon(Icons.timer_outlined, size: 18, color: C.primary),
-              SizedBox(width: 8),
-              Expanded(child: Text('Chronométré', style: T.title)),
-            ]),
-            gap12,
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: const [
-              _Time('Heures', '00'),
-              Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text(':', style: T.h2)),
-              _Time('Minutes', '45'),
-              Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text(':', style: T.h2)),
-              _Time('Secondes', '00'),
-            ]),
-            gap12,
-            Row(children: const [
-              Icon(Icons.check_box_outline_blank, size: 20, color: C.meta),
-              SizedBox(width: 8),
-              Expanded(child: Text('Temps illimité (désactiver le compte à rebours)', style: T.bodySm)),
-            ]),
-          ]),
-        ),
-        gap24,
-        const Eyebrow('Tentatives maximales autorisées *'),
-        gap8,
-        Row(children: [
-          for (final t in const ['1', '2', '3', 'Illimité'])
+        gap16,
+        Row(
+          children: [
             Expanded(
-              child: Container(
-                margin: const EdgeInsets.only(right: 8),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: t == '2' ? C.primary : Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: t == '2' ? C.primary : C.border),
+              child: Field(
+                'Seuil de réussite (%)',
+                controller: scoreController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
                 ),
-                child: Text(t,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: t == '2' ? Colors.white : C.body)),
+                required: true,
               ),
             ),
-        ]),
-        gap8,
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-          Icon(Icons.history, size: 14, color: C.meta),
-          SizedBox(width: 4),
-          Expanded(child: Text('Nombre de fois qu\'un apprenant peut soumettre l\'examen. Seule la meilleure note sera retenue.', style: T.caption)),
-        ]),
-        gap24,
-        const SectionTitle('Sécurité & Pédagogie'),
-        AppCard(
-          child: Column(children: [
-            _Toggle('Mélanger l\'ordre des questions', 'Réduit les risques de fraude en générant une séquence unique par élève.', true),
-            const Divider(height: 24, color: C.divider),
-            _Toggle('Afficher la correction détaillée', 'Affiche les explications et réponses types immédiatement après la validation finale.', false),
-          ]),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Field(
+                'Durée (minutes)',
+                controller: durationController,
+                keyboardType: TextInputType.number,
+                required: true,
+              ),
+            ),
+          ],
+        ),
+        Field(
+          'Tentatives maximales',
+          controller: attemptsController,
+          keyboardType: TextInputType.number,
+          required: true,
+        ),
+        const InfoBanner(
+          'Les questions sont ajoutées à l’étape suivante.',
+          icon: Icons.info_outline,
         ),
       ],
     );
   }
-}
-
-class _Time extends StatelessWidget {
-  final String label;
-  final String value;
-  const _Time(this.label, this.value);
-  @override
-  Widget build(BuildContext context) => Column(children: [
-        Text(label, style: T.caption),
-        const Icon(Icons.arrow_drop_up, color: C.meta),
-        Container(
-          width: 64,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: C.bg, borderRadius: BorderRadius.circular(10), border: Border.all(color: C.border)),
-          child: Text(value, style: T.h2),
-        ),
-        const Icon(Icons.arrow_drop_down, color: C.meta),
-      ]);
-}
-
-class _Toggle extends StatelessWidget {
-  final String title;
-  final String sub;
-  final bool on;
-  const _Toggle(this.title, this.sub, this.on);
-  @override
-  Widget build(BuildContext context) => Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: T.title),
-            const SizedBox(height: 2),
-            Text(sub, style: T.caption),
-          ]),
-        ),
-        Switch(value: on, onChanged: (_) {}, activeColor: Colors.white, activeTrackColor: C.primary),
-      ]);
 }

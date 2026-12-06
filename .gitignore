@@ -1,5 +1,7 @@
 # Miscellaneous
 *.class
+*.env
+*.env.*
 *.log
 *.pyc
 *.swp
@@ -43,6 +45,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/app/google-services.json
+/ios/Runner/GoogleService-Info.plist
+/backend/.env
+/backend/firebase/
 
 # Widget Preview related
 .widget_preview/

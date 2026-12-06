@@ -1,112 +1,211 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../providers/auth_provider.dart';
+import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 
-class ModifierLeCours extends StatelessWidget {
-  const ModifierLeCours({super.key});
+class ModifierLeCours extends ConsumerStatefulWidget {
+  const ModifierLeCours({super.key, this.course});
+
+  final Course? course;
+
+  @override
+  ConsumerState<ModifierLeCours> createState() => _ModifierLeCoursState();
+}
+
+class _ModifierLeCoursState extends ConsumerState<ModifierLeCours> {
+  late final TextEditingController titleController;
+  late final TextEditingController contentController;
+  late final TextEditingController durationController;
+  late final TextEditingController positionController;
+  late String contentType;
+  late String status;
+  bool isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final course = widget.course;
+    titleController = TextEditingController(text: course?.title ?? '');
+    contentController = TextEditingController(text: course?.content ?? '');
+    durationController = TextEditingController(
+      text: course?.durationMinutes.toString() ?? '',
+    );
+    positionController = TextEditingController(
+      text: course?.position.toString() ?? '',
+    );
+    contentType = course?.contentType ?? 'article';
+    status = course?.status ?? 'brouillon';
+  }
+
+  @override
+  void dispose() {
+    titleController.dispose();
+    contentController.dispose();
+    durationController.dispose();
+    positionController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final course = widget.course;
+    final token = ref.read(authProvider).token;
+    final duration = int.tryParse(durationController.text.trim());
+    final position = int.tryParse(positionController.text.trim());
+    final title = titleController.text.trim();
+    final content = contentController.text.trim();
+
+    if (course == null || token == null) {
+      _showMessage('Impossible de charger le cours ou la session.');
+      return;
+    }
+    if (title.isEmpty || content.isEmpty) {
+      _showMessage('Le titre et le contenu sont obligatoires.');
+      return;
+    }
+    if (duration == null || duration < 0 || position == null || position < 1) {
+      _showMessage('Vérifiez la durée et la position du cours.');
+      return;
+    }
+
+    setState(() => isSaving = true);
+    try {
+      await ref.read(apiClientProvider).updateCourse(
+            token,
+            Course(
+              id: course.id,
+              formationId: course.formationId,
+              formationTitle: course.formationTitle,
+              title: title,
+              contentType: contentType,
+              content: content,
+              durationMinutes: duration,
+              position: position,
+              status: status,
+            ),
+          );
+      if (!mounted) return;
+      _showMessage('Cours modifié.');
+      context.pop(true);
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final course = widget.course;
     return AdminPage(
-      bar: const AdminBar('Modifier Le Cours'),
-      bottom: Column(mainAxisSize: MainAxisSize.min, children: const [
-        AppButton('Enregistrer les modifications', icon: Icons.save_outlined),
-        AppButton.text('Annuler'),
-      ]),
+      bar: const AdminBar('Modifier le cours'),
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppButton(
+            'Enregistrer les modifications',
+            icon: Icons.save_outlined,
+            onPressed: course == null || isSaving ? null : _save,
+          ),
+          AppButton.text(
+            'Annuler',
+            onPressed: () => context.pop(false),
+          ),
+        ],
+      ),
       children: [
-        const InfoBanner('Le cours #CRS-TS-03 a été mis à jour.',
-            icon: Icons.verified, kind: Kind.published, title: 'Modifications enregistrées !'),
-        AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: const [
-              IconBox(Icons.menu_book_outlined),
-              SizedBox(width: 10),
-              Expanded(child: Text('#CRS-TS-03', style: T.title)),
-              StatusBadge('Publié', Kind.published),
-            ]),
-            gap12,
-            const Eyebrow('Formation rattachée'),
-            const Text('Développement Web Fullstack', style: T.h3),
-            gap8,
-            Row(children: const [
-              Icon(Icons.schedule, size: 14, color: C.meta),
-              SizedBox(width: 4),
-              Text('Modifié le 14 Mai à 16:30', style: T.caption),
-            ]),
-          ]),
-        ),
-        gap16,
-        const Field('Titre du cours',
-            value: 'Les types fondamentaux et interfaces', suffix: Icon(Icons.edit_outlined, size: 18, color: C.meta)),
-        const Eyebrow('Type de contenu'),
-        gap8,
-        Row(children: const [
-          Expanded(child: _Type(Icons.play_circle_outline, 'Vidéo', true)),
-          SizedBox(width: 8),
-          Expanded(child: _Type(Icons.description_outlined, 'Article', false)),
-          SizedBox(width: 8),
-          Expanded(child: _Type(Icons.quiz_outlined, 'Quiz', false)),
-        ]),
-        gap16,
-        AdminRow(
-          leading: const IconBox(Icons.movie_outlined),
-          title: 'intro_ts_types_v2.mp4',
-          subtitle: 'Fichier vidéo • 142 Mo',
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: const [
-            Icon(Icons.swap_horiz, size: 18, color: C.primary),
-            SizedBox(width: 4),
-            Text('Changer', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.primary)),
-          ]),
-        ),
-        gap16,
-        const Field('Contenu & description',
-            value: 'Dans cette leçon vidéo de 45 minutes, nous explorerons les mécanismes de typage statique de TypeScript : '
-                'types primitifs, unions, intersections, et création d\'interfaces robustes pour vos APIs.',
-            lines: 4,
-            counter: '148 car.'),
-        Row(children: const [
-          Expanded(child: Field('Durée estimée', value: '00:45:00', prefix: Icons.timelapse)),
-          SizedBox(width: 12),
-          Expanded(child: Field('Ordre', value: 'Position 3 sur 12', prefix: Icons.reorder)),
-        ]),
-        const Eyebrow('Statut de publication'),
-        gap8,
-        AppCard(
-          child: Row(children: [
-            const Icon(Icons.check_circle, color: C.success),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-                Text('Publié', style: T.title),
-                Text('Accessible à l\'ensemble des apprenants', style: T.caption),
-              ]),
+        if (course == null)
+          const InfoBanner(
+            'Aucun cours sélectionné. Revenez à la liste et choisissez un cours.',
+            icon: Icons.error_outline,
+            kind: Kind.danger,
+          )
+        else ...[
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Eyebrow('#CRS-${course.id}', color: C.primary),
+                const SizedBox(height: 8),
+                Text(course.formationTitle, style: T.h3),
+              ],
             ),
-            const Text('Modifier', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.primary)),
-          ]),
-        ),
+          ),
+          gap16,
+          Field(
+            'Titre du cours',
+            controller: titleController,
+            required: true,
+          ),
+          const Eyebrow('Type de contenu'),
+          gap8,
+          DropdownButtonFormField<String>(
+            initialValue: contentType,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem(value: 'video', child: Text('Vidéo')),
+              DropdownMenuItem(value: 'pdf', child: Text('Document PDF')),
+              DropdownMenuItem(value: 'article', child: Text('Article / Note')),
+              DropdownMenuItem(value: 'quiz', child: Text('Quiz')),
+            ],
+            onChanged: isSaving
+                ? null
+                : (value) => setState(() => contentType = value!),
+          ),
+          gap16,
+          Field(
+            'Contenu et description',
+            controller: contentController,
+            lines: 4,
+            required: true,
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Field(
+                  'Durée (minutes)',
+                  controller: durationController,
+                  keyboardType: TextInputType.number,
+                  prefix: Icons.schedule,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Field(
+                  'Position',
+                  controller: positionController,
+                  keyboardType: TextInputType.number,
+                  prefix: Icons.reorder,
+                ),
+              ),
+            ],
+          ),
+          const Eyebrow('Statut de publication'),
+          gap8,
+          DropdownButtonFormField<String>(
+            initialValue: status,
+            decoration: const InputDecoration(border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem(value: 'brouillon', child: Text('Brouillon')),
+              DropdownMenuItem(value: 'publie', child: Text('Publié')),
+              DropdownMenuItem(value: 'archive', child: Text('Archivé')),
+            ],
+            onChanged: isSaving
+                ? null
+                : (value) => setState(() => status = value!),
+          ),
+          if (isSaving) const Center(child: CircularProgressIndicator()),
+        ],
       ],
     );
   }
-}
-
-class _Type extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool on;
-  const _Type(this.icon, this.label, this.on);
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: on ? C.primarySoft : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: on ? C.primary : C.border, width: on ? 2 : 1),
-        ),
-        child: Column(children: [
-          Icon(icon, size: 24, color: on ? C.primary : C.meta),
-          const SizedBox(height: 6),
-          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: on ? C.primary : C.body)),
-          if (on) const Icon(Icons.check_circle, size: 16, color: C.primary),
-        ]),
-      );
 }

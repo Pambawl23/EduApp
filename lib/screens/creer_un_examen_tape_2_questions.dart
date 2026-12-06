@@ -1,96 +1,195 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../router/app_routes.dart';
+import '../providers/auth_provider.dart';
+import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/widgets.dart';
 
-class CreerUnExamenEtape2 extends StatelessWidget {
+class CreerUnExamenEtape2 extends ConsumerStatefulWidget {
   const CreerUnExamenEtape2({super.key});
 
-  static const _qs = [
-    ('#Q01', 'QCM • Choix unique', '4 pts', 'Quelle est la principale différence entre une Interface et un Type Alias en TypeScript concernant la fusion de déclarations ?', Icons.check_circle, 'Les interfaces supportent le declaration merging automatique'),
-    ('#Q02', 'QCM • Choix multiples', '5 pts', 'Parmi les propositions suivantes, lesquelles déclenchent un re-render complet d\'un composant fonctionnel React ?', Icons.task_alt, '2 bonnes réponses définies'),
-    ('#Q03', 'Vrai / Faux', '3 pts', 'Le hook useMemo garantit une optimisation de mémoire sans aucun coût d\'exécution supplémentaire.', Icons.check_circle, 'Faux'),
-    ('#Q04', 'QCM • Choix unique', '4 pts', 'Quel pattern architectural Redux Toolkit remplace les action creators et reducers manuels ?', Icons.check_circle, 'createSlice()'),
-    ('#Q05', 'QCM • Choix unique', '4 pts', 'Comment typer une promesse retournant un tableau d\'utilisateurs en TypeScript strict ?', Icons.check_circle, 'Promise<User[]>'),
-  ];
+  @override
+  ConsumerState<CreerUnExamenEtape2> createState() =>
+      _CreerUnExamenEtape2State();
+}
+
+class _CreerUnExamenEtape2State extends ConsumerState<CreerUnExamenEtape2> {
+  final List<_QuestionFields> questions = [_QuestionFields()];
+  bool isSaving = false;
+
+  @override
+  void dispose() {
+    for (final question in questions) {
+      question.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _publish() async {
+    final extra = GoRouterState.of(context).extra;
+    if (extra is! Map<String, Object>) {
+      _showMessage('Les paramètres de l’examen sont manquants.');
+      return;
+    }
+    final token = ref.read(authProvider).token;
+    if (token == null) {
+      _showMessage('Reconnectez-vous pour créer un examen.');
+      return;
+    }
+
+    final payload = <Map<String, Object>>[];
+    for (final question in questions) {
+      final text = question.textController.text.trim();
+      final answer = question.answerController.text.trim();
+      final points = double.tryParse(question.pointsController.text.trim());
+      if (text.isEmpty || answer.isEmpty || points == null || points <= 0) {
+        _showMessage('Chaque question doit avoir un énoncé, une réponse et un barème valide.');
+        return;
+      }
+      payload.add({
+        'question': text,
+        'answer': answer,
+        'points': points,
+        'type': 'reponse_libre',
+      });
+    }
+
+    setState(() => isSaving = true);
+    try {
+      await ref.read(apiClientProvider).createExam(
+            token,
+            formationId: int.parse(extra['formation_id'].toString()),
+            title: extra['title'] as String,
+            passingScore: double.parse(extra['passing_score'].toString()),
+            durationMinutes: int.parse(extra['duration_minutes'].toString()),
+            maxAttempts: int.parse(extra['max_attempts'].toString()),
+            questions: payload,
+            status: 'publie',
+          );
+      if (!mounted) return;
+      _showMessage('Examen enregistré.');
+      context.pop(true);
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+    } on FormatException {
+      _showMessage('Les paramètres de l’examen sont invalides.');
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  void _addQuestion() => setState(() => questions.add(_QuestionFields()));
+
+  void _removeQuestion(int index) {
+    setState(() {
+      questions.removeAt(index).dispose();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return AdminPage(
-      bar: const AdminBar('Création Examen Étape 2', actions: [Icons.more_vert]),
-      bottom: Column(mainAxisSize: MainAxisSize.min, children: [
-        AppButton('Publier l\'examen certifiant',
+      bar: const AdminBar('Questions de l’examen'),
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppButton(
+            isSaving ? 'Enregistrement…' : 'Enregistrer l’examen',
             icon: Icons.verified_outlined,
-            onPressed: () => context.push(AppRoutes.examPreview)),
-        AppButton.secondary('Précédent (Étape 1)',
-            icon: Icons.arrow_back,
-            onPressed: () => context.canPop()
-                ? context.pop()
-                : context.go(AppRoutes.adminExams)),
-      ]),
+            onPressed: isSaving ? null : _publish,
+          ),
+          AppButton.secondary(
+            'Ajouter une question',
+            icon: Icons.add,
+            onPressed: isSaving ? null : _addQuestion,
+          ),
+        ],
+      ),
       children: [
-        Row(children: const [
-          Expanded(child: Text('Configuration finale', style: T.h2)),
-          Text('Étape 2 sur 2', style: T.caption),
-        ]),
+        Row(
+          children: [
+            const Expanded(child: Text('Questions', style: T.h2)),
+            Text('${questions.length} au total', style: T.caption),
+          ],
+        ),
         gap8,
         const ProgressBar(1),
         gap16,
-        AppCard(
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-                Text('Gestion des questions', style: T.h3),
-                SizedBox(height: 4),
-                Text('5 questions configurées • Durée : 45 min', style: T.caption),
-              ]),
-            ),
-            Column(children: const [
-              Eyebrow('Barème Global'),
-              Text('20 / 20 pts', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: C.primary)),
-            ]),
-          ]),
-        ),
-        gap12,
-        const InfoBanner('Glissez-déposez les poignées pour réordonner les questions dans l\'examen.', icon: Icons.drag_indicator),
-        for (final q in _qs)
+        for (var index = 0; index < questions.length; index++)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: AppCard(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Icon(Icons.drag_indicator, color: C.hint),
-                  const SizedBox(width: 6),
-                  Tag(q.$1),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(q.$2, style: T.caption)),
-                  Tag(q.$3, bg: C.successSoft, fg: C.success),
-                ]),
-                gap12,
-                Text(q.$4, style: T.title),
-                gap8,
-                Row(children: [
-                  Icon(q.$5, size: 16, color: C.success),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text(q.$6, style: const TextStyle(fontSize: 12, color: C.success, fontWeight: FontWeight.w600))),
-                ]),
-                const Divider(height: 24, color: C.divider),
-                Row(children: const [
-                  Icon(Icons.edit_outlined, size: 16, color: C.primary),
-                  SizedBox(width: 4),
-                  Text('Modifier', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.primary)),
-                  Spacer(),
-                  Icon(Icons.delete_outline, size: 16, color: C.danger),
-                  SizedBox(width: 4),
-                  Text('Supprimer', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.danger)),
-                ]),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Eyebrow(
+                          'Question ${index + 1}',
+                          color: C.primary,
+                        ),
+                      ),
+                      if (questions.length > 1)
+                        IconButton(
+                          tooltip: 'Supprimer la question',
+                          onPressed: isSaving ? null : () => _removeQuestion(index),
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            color: C.danger,
+                          ),
+                        ),
+                    ],
+                  ),
+                  Field(
+                    'Énoncé',
+                    hint: 'Saisissez la question',
+                    controller: questions[index].textController,
+                    lines: 3,
+                    required: true,
+                  ),
+                  Field(
+                    'Réponse attendue',
+                    hint: 'Saisissez la réponse correcte',
+                    controller: questions[index].answerController,
+                    lines: 2,
+                    required: true,
+                  ),
+                  Field(
+                    'Points',
+                    hint: '1',
+                    controller: questions[index].pointsController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    required: true,
+                  ),
+                ],
+              ),
             ),
           ),
-        const AppButton.secondary('Ajouter une question', icon: Icons.add),
+        if (isSaving) const Center(child: CircularProgressIndicator()),
       ],
     );
+  }
+}
+
+class _QuestionFields {
+  final textController = TextEditingController();
+  final answerController = TextEditingController();
+  final pointsController = TextEditingController(text: '1');
+
+  void dispose() {
+    textController.dispose();
+    answerController.dispose();
+    pointsController.dispose();
   }
 }

@@ -55,6 +55,7 @@ import '../screens/supprimer_la_cat_gorie.dart';
 import '../screens/supprimer_la_formation.dart';
 import '../screens/supprimer_le_cours.dart';
 import '../screens/tableau_de_bord.dart';
+import '../services/api_client.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   late final GoRouter router;
@@ -262,12 +263,18 @@ final List<RouteBase> _adminRoutes = [
   GoRoute(
     path: AppRoutes.editCourse,
     name: 'editCourse',
-    builder: (context, state) => const ModifierLeCours(),
+    builder: (context, state) {
+      final course = state.extra;
+      return ModifierLeCours(course: course is Course ? course : null);
+    },
   ),
   GoRoute(
     path: AppRoutes.deleteCourse,
     name: 'deleteCourse',
-    builder: (context, state) => const SupprimerLeCours(),
+    builder: (context, state) {
+      final course = state.extra;
+      return SupprimerLeCours(course: course is Course ? course : null);
+    },
   ),
   GoRoute(
     path: AppRoutes.adminCategories,

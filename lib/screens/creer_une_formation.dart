@@ -1,90 +1,165 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../providers/auth_provider.dart';
+import '../services/api_client.dart';
 import '../widgets/widgets.dart';
 
-class CreerUneFormation extends StatelessWidget {
+class CreerUneFormation extends ConsumerStatefulWidget {
   const CreerUneFormation({super.key});
+
+  @override
+  ConsumerState<CreerUneFormation> createState() => _CreerUneFormationState();
+}
+
+class _CreerUneFormationState extends ConsumerState<CreerUneFormation> {
+  final titleController = TextEditingController();
+  final descriptionController = TextEditingController();
+  final categoryController = TextEditingController();
+  final durationController = TextEditingController();
+  String level = 'Débutant';
+  bool isSaving = false;
+
+  @override
+  void dispose() {
+    titleController.dispose();
+    descriptionController.dispose();
+    categoryController.dispose();
+    durationController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String status) async {
+    final title = titleController.text.trim();
+    final description = descriptionController.text.trim();
+    final category = categoryController.text.trim();
+    final duration = double.tryParse(durationController.text.trim());
+    final token = ref.read(authProvider).token;
+
+    if (title.isEmpty || description.isEmpty || category.isEmpty) {
+      _showMessage('Veuillez remplir les champs obligatoires.');
+      return;
+    }
+    if (duration == null || duration <= 0) {
+      _showMessage('La durée doit être un nombre d’heures supérieur à zéro.');
+      return;
+    }
+    if (token == null) {
+      _showMessage('Reconnectez-vous pour créer une formation.');
+      return;
+    }
+
+    setState(() => isSaving = true);
+    try {
+      await ref
+          .read(apiClientProvider)
+          .createFormation(
+            token,
+            title: title,
+            description: description,
+            category: category,
+            level: level,
+            durationHours: duration,
+            status: status,
+          );
+      if (!mounted) return;
+      _showMessage('Formation enregistrée.');
+      context.pop(true);
+    } on ApiException catch (error) {
+      _showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
 
   @override
   Widget build(BuildContext context) {
     return AdminPage(
-      bar: const AdminBar('Détails De Formation'),
-      bottom: Column(mainAxisSize: MainAxisSize.min, children: const [
-        AppButton('Publier la formation', icon: Icons.publish),
-        AppButton.secondary('Enregistrer en brouillon', icon: Icons.bookmark_border),
-      ]),
-      children: [
-        Row(children: [
-          const IconBox(Icons.edit_note, size: 44),
-          const SizedBox(width: 12),
-          const Expanded(child: Eyebrow('Module Curriculum')),
-          const Text('Étape 1 sur 2', style: T.caption),
-        ]),
-        gap8,
-        const ProgressBar(0.5),
-        gap24,
-        Row(children: const [
-          Expanded(child: Eyebrow('Image de couverture')),
-          Text('Optionnel', style: T.caption),
-        ]),
-        gap8,
-        Container(
-          height: 150,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: C.primarySoft,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: C.border),
+      bar: const AdminBar('Créer une formation'),
+      bottom: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AppButton(
+            'Publier la formation',
+            icon: Icons.publish,
+            onPressed: isSaving ? null : () => _save('publiee'),
           ),
-          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: const [
-            Icon(Icons.add_a_photo_outlined, size: 30, color: C.primary),
-            SizedBox(height: 8),
-            Text('Ajouter une image de couverture', style: T.title),
-            Text('Format PNG, JPG jusqu\'à 5 Mo (16:9 recommandé)', style: T.caption),
-          ]),
+          AppButton.secondary(
+            'Enregistrer en brouillon',
+            icon: Icons.bookmark_border,
+            onPressed: isSaving ? null : () => _save('brouillon'),
+          ),
+        ],
+      ),
+      children: [
+        const Row(
+          children: [
+            IconBox(Icons.edit_note, size: 44),
+            SizedBox(width: 12),
+            Expanded(child: Eyebrow('Détails de la formation')),
+          ],
         ),
         gap24,
-        const Field('Titre de la formation', hint: 'ex. Architecture Cloud & DevOps', required: true),
-        const Field('Description', hint: 'Décrivez les objectifs et le public visé…', lines: 4, counter: '0 / 500', required: true),
-        const Field('Catégorie',
-            hint: 'Sélectionner une catégorie (ex. Développement Web, Design, IA...)',
-            suffix: Icon(Icons.expand_more, color: C.meta),
-            required: true),
+        Field(
+          'Titre de la formation',
+          hint: 'ex. Architecture Cloud & DevOps',
+          controller: titleController,
+          required: true,
+        ),
+        Field(
+          'Description',
+          hint: 'Décrivez les objectifs et le public visé…',
+          controller: descriptionController,
+          lines: 4,
+          required: true,
+        ),
+        Field(
+          'Catégorie',
+          hint: 'ex. Développement Web, Design, IA',
+          controller: categoryController,
+          required: true,
+        ),
         const Eyebrow('Niveau requis'),
         gap8,
-        Row(children: const [
-          Expanded(child: _Level(Icons.signal_cellular_alt_1_bar, 'Débutant', true)),
-          SizedBox(width: 8),
-          Expanded(child: _Level(Icons.trending_up, 'Intermédiaire', false)),
-          SizedBox(width: 8),
-          Expanded(child: _Level(Icons.verified_outlined, 'Avancé', false)),
-        ]),
+        DropdownButtonFormField<String>(
+          initialValue: level,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+          items: const [
+            DropdownMenuItem(value: 'Débutant', child: Text('Débutant')),
+            DropdownMenuItem(
+              value: 'Intermédiaire',
+              child: Text('Intermédiaire'),
+            ),
+            DropdownMenuItem(value: 'Avancé', child: Text('Avancé')),
+          ],
+          onChanged: isSaving
+              ? null
+              : (value) => setState(() => level = value!),
+        ),
         gap16,
-        const Field('Durée estimée (heures)', hint: 'ex. 36h', prefix: Icons.schedule, required: true),
-        const InfoBanner('Cette formation génèrera un parcours modulaire conforme aux normes administratives et d\'évaluation continue.',
-            icon: Icons.verified_user_outlined, title: 'Certification académique'),
+        Field(
+          'Durée estimée (heures)',
+          hint: 'ex. 36',
+          prefix: Icons.schedule,
+          controller: durationController,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          required: true,
+        ),
+        if (isSaving)
+          const Center(child: CircularProgressIndicator())
+        else
+          const InfoBanner(
+            'Les données seront enregistrées dans la base MySQL.',
+            icon: Icons.storage_outlined,
+            title: 'Enregistrement local',
+          ),
       ],
     );
   }
-}
-
-class _Level extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool on;
-  const _Level(this.icon, this.label, this.on);
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: on ? C.primarySoft : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: on ? C.primary : C.border, width: on ? 2 : 1),
-        ),
-        child: Column(children: [
-          Icon(icon, size: 22, color: on ? C.primary : C.meta),
-          const SizedBox(height: 6),
-          Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: on ? C.primary : C.body)),
-        ]),
-      );
 }

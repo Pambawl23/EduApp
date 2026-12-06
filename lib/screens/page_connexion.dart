@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
 import '../router/app_routes.dart';
+import '../services/api_client.dart';
 
 class PageConnexion extends ConsumerStatefulWidget {
   const PageConnexion({super.key});
@@ -21,8 +22,7 @@ class _PageConnexionState extends ConsumerState<PageConnexion> {
 
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
-
-  UserRole selectedRole = UserRole.apprenant;
+  bool isSubmitting = false;
 
   @override
   void dispose() {
@@ -31,7 +31,7 @@ class _PageConnexionState extends ConsumerState<PageConnexion> {
     super.dispose();
   }
 
-  void seConnecter() {
+  Future<void> seConnecter() async {
     final email = emailController.text.trim();
     final password = passwordController.text;
 
@@ -44,16 +44,28 @@ class _PageConnexionState extends ConsumerState<PageConnexion> {
       return;
     }
 
-    ref.read(authProvider.notifier).login(email, selectedRole);
-
     final requestedLocation =
         GoRouterState.of(context).uri.queryParameters['from'];
-    context.go(
-      requestedLocation ??
-          (selectedRole == UserRole.apprenant
-              ? AppRoutes.learnerDashboard
-              : AppRoutes.adminDashboard),
-    );
+    setState(() => isSubmitting = true);
+    try {
+      await ref.read(authProvider.notifier).login(email, password);
+      if (!mounted) return;
+      final auth = ref.read(authProvider);
+      context.go(
+        requestedLocation ??
+            (auth.role == UserRole.administrateur
+                ? AppRoutes.adminDashboard
+                : AppRoutes.learnerDashboard),
+      );
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isSubmitting = false);
+    }
   }
 
   @override
@@ -91,28 +103,6 @@ class _PageConnexionState extends ConsumerState<PageConnexion> {
                 decoration: _decoration('Votre mot de passe'),
               ),
               const SizedBox(height: 20),
-              const _FieldLabel('TYPE DE COMPTE'),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<UserRole>(
-                value: selectedRole,
-                decoration: _decoration('Choisir un rôle'),
-                items: const [
-                  DropdownMenuItem(
-                    value: UserRole.apprenant,
-                    child: Text('Apprenant'),
-                  ),
-                  DropdownMenuItem(
-                    value: UserRole.administrateur,
-                    child: Text('Administrateur'),
-                  ),
-                ],
-                onChanged: (role) {
-                  if (role != null) {
-                    setState(() => selectedRole = role);
-                  }
-                },
-              ),
-              const SizedBox(height: 16),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
@@ -127,7 +117,7 @@ class _PageConnexionState extends ConsumerState<PageConnexion> {
               SizedBox(
                 height: 48,
                 child: ElevatedButton(
-                  onPressed: seConnecter,
+                  onPressed: isSubmitting ? null : seConnecter,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: primary,
                     foregroundColor: Colors.white,
@@ -136,10 +126,19 @@ class _PageConnexionState extends ConsumerState<PageConnexion> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  child: const Text(
-                    'Se connecter',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          'Se connecter',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 12),
